@@ -15,6 +15,7 @@ require dirname(__DIR__) . '/Pricing.php';
 require dirname(__DIR__) . '/Provider/PriceProvider.php';
 require dirname(__DIR__) . '/Provider/Netim.php';
 require dirname(__DIR__) . '/Provider/LogicBoxes.php';
+require dirname(__DIR__) . '/RegistrarPricing.php';
 require dirname(__DIR__) . '/Service.php';
 require dirname(__DIR__) . '/Schedule.php';
 require dirname(__DIR__) . '/Redemption.php';
@@ -25,7 +26,9 @@ use Box\Mod\Domainpricing\Provider\Netim;
 use Box\Mod\Domainpricing\Schedule;
 use Box\Mod\Domainpricing\Service;
 use Doctrine\DBAL\Connection;
-use FOSSBilling\InformationException;
+use Box\Mod\Domainpricing\Compat\InformationException;
+use Box\Mod\Servicedomain\Entity\Tld;
+use Box\Mod\Servicedomain\Entity\TldRegistrar;
 use Pimple\Container;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
@@ -96,7 +99,7 @@ expect($mockHttp->getRequestsCount() === 2, 'Fetch account currency and reseller
 
 $connection = new class extends Connection {
     public array $registrar = ['registrar' => 'Netim', 'test_mode' => 1, 'config' => '{}'];
-    public array $tld = ['tld' => '.co.uk', 'active' => 1, 'tld_registrar_id' => 2, 'price_registration' => '9.00'];
+    public array $tld = ['id' => 7, 'tld' => '.co.uk', 'active' => 1, 'tld_registrar_id' => 2, 'price_registration' => '9.00'];
     public bool $scheduled = false;
     public array $metadata = [];
 
@@ -163,20 +166,38 @@ $session = new class {
 $writer = new class {
     public array $changes = [];
 
-    public function tldUpdate(Model_Tld $tld, array $changes): void
+    public function tldFindOneById(int $id): Tld
+    {
+        return new Tld();
+    }
+
+    public function tldUpdate(Tld $tld, array $changes): void
     {
         $this->changes[] = $changes;
+    }
+
+    public function normalizeTld(string $suffix): string
+    {
+        return '.' . strtolower(ltrim($suffix, '.'));
+    }
+
+    public function registrarGetRegistrarAdapter(TldRegistrar $account): object
+    {
+        if ($account->getRegistrar() === 'Other') {
+            return new stdClass();
+        }
+
+        return new class {
+            public function getTldPricing(array $tlds = []): array
+            {
+                throw new RuntimeException('Private registrar failure');
+            }
+        };
     }
 };
 $di = new Container();
 $di['session'] = $session;
 $di['dbal'] = $connection;
-$di['db'] = new class {
-    public function getExistingModelById(string $model, int $id, string $message): Model_Tld
-    {
-        return new Model_Tld();
-    }
-};
 $currency = new class {
     public float $rate = 0.85;
 
@@ -203,7 +224,7 @@ $currency = new class {
 $di['mod_service'] = $di->protect(static fn (string $module): object => $module === 'Servicedomain' ? $writer : $currency);
 $service = new Service();
 $service->setDi($di);
-$session->data['domainpricing_preview'] = [
+$session->data['domainpricing_adapter_preview'] = [
     'id' => 'test-preview',
     'expires' => time() + 60,
     'registrar_id' => 2,
@@ -240,7 +261,7 @@ expect($service->getPreview() === null, 'Consume the preview after apply.');
 
 $preview['rows'][7]['changed'] = false;
 $preview['rows'][7]['operations']['price_registration']['proposed'] = 9.0;
-$session->data['domainpricing_preview'] = $preview;
+$session->data['domainpricing_adapter_preview'] = $preview;
 $service->apply('test-preview', ['7']);
 expect(count($writer->changes) === 1, 'Accept an unchanged selection without writing the price again.');
 
@@ -249,7 +270,7 @@ $preview['test_mode'] = true;
 $preview['rows'][7]['operations'] = [];
 $preview['rows'][7]['redemption'] = $savedUkTerms;
 $preview['rows'][7]['previous_redemption'] = null;
-$session->data['domainpricing_preview'] = $preview;
+$session->data['domainpricing_adapter_preview'] = $preview;
 $service->apply('test-preview', ['7']);
 $stored = $connection->metadata['redemption_7'];
 expect($stored['rel_id'] === '2' && $stored['rel_type'] === 'registrar_test', 'Scope terms to the registrar and environment.');
@@ -270,6 +291,36 @@ $extension = new class {
 };
 $scheduleDi = new Container();
 $scheduleDi['dbal'] = $connection;
+$scheduleDi['em'] = new class($connection) {
+    private array $accounts = [];
+
+    public function __construct(Connection $connection)
+    {
+        foreach ($connection->fetchAllAssociative('SELECT * FROM tld_registrar') as $row) {
+            $account = new TldRegistrar();
+            (new ReflectionProperty(TldRegistrar::class, 'id'))->setValue($account, $row['id']);
+            $account->setName($row['name']);
+            $account->setRegistrar($row['registrar']);
+            $account->setTestMode((bool) $row['test_mode']);
+            $this->accounts[$row['id']] = $account;
+        }
+    }
+
+    public function getRepository(string $class): self
+    {
+        return $this;
+    }
+
+    public function findBy(array $criteria, array $order): array
+    {
+        return array_values($this->accounts);
+    }
+
+    public function find(string $class, int $id): ?TldRegistrar
+    {
+        return $this->accounts[$id] ?? null;
+    }
+};
 $system = new class {
     private string $value = '{}';
 
@@ -307,7 +358,7 @@ $schedule->save('00:00', ['2', '3'], 'margin', 15, '95');
 $schedule->run();
 $results = $schedule->getLastRun()['accounts'];
 expect(count($results) === 2, 'Attempt the second registrar even if the first fails.');
-expect(str_contains($results[0]['message'], 'API key'), 'Report the failed registrar with a safe error.');
+expect(str_contains($results[0]['message'], 'Unable to retrieve TLD pricing'), 'Report the failed registrar with a safe error.');
 expect($results[1]['message'] === 'Updated 0 TLD price sets.', 'Report the next registrar result independently.');
 
 echo "Domain pricing tests passed.\n";

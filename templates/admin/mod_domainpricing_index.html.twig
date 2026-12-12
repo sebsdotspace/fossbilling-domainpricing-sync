@@ -55,7 +55,7 @@
                 </div>
             </form>
         {% else %}
-            <div class="card-body">Configure a registrar account with pricing support.</div>
+            <div class="card-body">Configure a registrar account whose adapter implements getTldPricing().</div>
         {% endif %}
     </div>
 
@@ -64,6 +64,14 @@
             <div class="card-header">
                 <h2 class="card-title">{{ preview.registrar_name }} ({{ preview.test_mode ? 'test' : 'live' }}) price preview</h2>
             </div>
+            {% if preview.skipped|default([]) %}
+                <details class="alert alert-warning">
+                    <summary>Skipped TLDs ({{ preview.skipped|length }})</summary>
+                    {% for suffix, reason in preview.skipped %}
+                        <div>{{ suffix|e }} · {{ reason|e }}</div>
+                    {% endfor %}
+                </details>
+            {% endif %}
             {% if preview.rows %}
                 <form action="{{ 'domainpricing/apply'|api_url }}" {{ fb_api_form({reload: true}) }}>
                     <input type="hidden" name="preview_id" value="{{ preview.id }}">

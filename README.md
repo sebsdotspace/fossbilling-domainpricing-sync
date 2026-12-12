@@ -1,10 +1,10 @@
 # Domain Pricing Sync for FOSSBilling
 
-Copy `modules/Domainpricing` from this repository into your FOSSBilling `modules/` directory and activate **Domain Pricing Sync** in Extensions. Open its page under **Extensions → Domain Pricing Sync**. Staff need permission to manage TLDs and registrars.
+Copy the module files from this repository into your FOSSBilling `modules/` directory and activate **Domain Pricing Sync** in Extensions. Open its page under **Extensions → Domain Pricing Sync**. Staff need permission to manage TLDs and registrars.
 
 Select a configured registrar, choose gross margin, cost-based markup or fixed markup, and choose an upward rounding option. Gross margin is the profit as a percentage of the sale price. For example, a £9 cost at 25% gross margin gives a £12 sale price before rounding. The preview shows the exchange rate and converted cost used in the calculation. Select the TLDs to update and apply the selection. The preview expires after 30 minutes. Generate a fresh preview after editing prices, changing an exchange rate or changing the registrar configuration.
 
-The module updates registration, renewal and transfer prices for active TLDs assigned to the selected registrar. It uses FOSSBilling's exchange rates and stores prices in the default billing currency. Fixed markup and rounding are applied in that currency. Netim uses the registrar's configured live or test account over HTTPS and requires PHP SOAP. The provider uses standard rates where available and skips missing or non-positive fees.
+The module updates registration, renewal and transfer prices for active TLDs assigned to the selected registrar. It uses FOSSBilling's exchange rates and stores prices in the default billing currency. Fixed markup and rounding are applied in that currency. Both account pickers show configured registrar adapters with a public `getTldPricing(array $tlds = [])` method. Discovery loads the adapters without fetching prices. Existing schedules keep their account IDs. If an adapter loses pricing support, that account reports a failure and other accounts continue.
 
 ## Scope of price changes
 
@@ -12,9 +12,37 @@ Price sync writes only the shared TLD sale prices. Changes to prices on existing
 
 FOSSBilling sends renewals to the registrar assigned to each individual domain. When FOSSBilling calculates a renewal price from the TLD catalogue, it uses the shared TLD sale price even if the domain is held at a different registrar. The sync uses costs from the registrar assigned to the TLD.
 
-ResellerClub, NetEarthOne, Resell.biz and ResellerID share the LogicBoxes provider. It uses the configured reseller ID, API key and live or test mode. It obtains the cost currency from the parent reseller's selling currency and reads one-year fees for recognised TLD product keys. Unmapped TLDs and operations without a positive one-year fee are skipped.
+Sync requests only the active TLDs assigned to each account. Missing quotes and multi-year totals are skipped and reported in the preview or cron log. A missing price leaves that operation unchanged. A free transfer remains free.
 
-Additional registrars can implement `Provider/PriceProvider.php` and register their provider in `Service::PROVIDERS`. Return costs in the currency quoted by the registrar, using FOSSBilling's first-year registration, per-year renewal and flat transfer price model. Map minimum-period quotes to that model before returning prices.
+## Registrar plugin requirements
+
+To support Domain Pricing Sync and TLD Import, add `public function getTldPricing(array $tlds = []): array` to the registrar adapter. Use the account’s configured credentials and live or test environment.
+
+- `getTldPricing()` returns the full catalogue.
+- `getTldPricing(['.com', '.co.uk'])` returns only the requested extensions, including any available registration and redemption details.
+
+Key the result by lowercase, dot-prefixed suffix. Use Punycode for internationalised names. Each entry must include the three-letter currency code, the number of years covered by the quote and the registrar’s costs before markup or currency conversion.
+
+```php
+return [
+    '.example' => [
+        'currency' => 'EUR',
+        'price_years' => 1,
+        'prices' => [
+            'price_registration' => 12.50,
+            'price_renew' => 13.00,
+            'price_transfer' => 0.00,
+        ],
+    ],
+];
+```
+
+Use `0.00` for a free operation and `null` for an unavailable cost. If the registrar quotes a multi-year total, set `price_years` to the actual term.
+
+When available, include these optional sections in each quote.
+
+- `registration` — `years` (the exact list of permitted registration periods), `require_transfer_code` (true for required, false otherwise. Missing and null values default to false) and `additional_fields` (FOSSBilling registrant field definitions).
+- `redemption` — `currency`, `renewal_grace_days`, `grace_cost`, `redemption_days` and `restore_cost`.
 
 ## Automated sync
 
@@ -24,7 +52,7 @@ The existing FOSSBilling cron runs the sync once per local date on its first pas
 
 ## Redemption terms
 
-Manual and automated sync save redemption terms in the add-on's extension metadata, scoped to the registrar account, live or test environment and TLD. Open **Redemption terms** to see the saved values. Netim supplies the standard renewal grace in days after expiry and the redemption window in days after deletion, plus the restore cost and its currency. LogicBoxes supplies the restore cost but leaves the timing unknown. An explicit zero-day redemption window means restoration is unavailable.
+Manual and automated sync save redemption terms in the add-on's extension metadata, scoped to the registrar account, live or test environment and TLD. Open **Redemption terms** to see the saved values. Available fees and timings depend on the registrar adapter. An explicit zero-day redemption window means restoration is unavailable.
 
 The restore sale price uses the sync's usual exchange rate, markup and rounding. It is a TLD-level restore price. The renewal workflow will need to calculate any invoice surcharge from the actual domain quote and apply the one-day buffer against the actual registrar deadline. Catalogue import, invoice changes and executing domain restores are outside this add-on's scope.
 

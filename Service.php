@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Box\Mod\Domainpricing;
 
 use Box\Mod\Cron\Event\AfterAdminCronRunEvent;
-use Box\Mod\Domainpricing\Provider\LogicBoxes;
-use Box\Mod\Domainpricing\Provider\Netim;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Box\Mod\Domainpricing\Compat\InjectionAwareInterface;
@@ -18,14 +16,7 @@ require_once __DIR__ . '/CoreCompatibility.php';
 
 final class Service implements InjectionAwareInterface
 {
-    private const PROVIDERS = [
-        'netim' => Netim::class,
-        'resellerclub' => LogicBoxes::class,
-        'netearthone' => LogicBoxes::class,
-        'resellbiz' => LogicBoxes::class,
-        'resellerid' => LogicBoxes::class,
-    ];
-    private const PREVIEW = 'domainpricing_preview';
+    private const PREVIEW = 'domainpricing_adapter_preview';
 
     private Container $di;
 
@@ -58,11 +49,17 @@ final class Service implements InjectionAwareInterface
 
     public function getRegistrars(): array
     {
-        $registrars = $this->connection()->fetchAllAssociative(
-            'SELECT id, name, registrar, test_mode FROM tld_registrar ORDER BY name, id'
-        );
+        return (new RegistrarPricing($this->di))->accounts();
+    }
 
-        return array_values(array_filter($registrars, static fn (array $row): bool => isset(self::PROVIDERS[strtolower($row['registrar'])])));
+    /** An empty list explicitly requests the full catalogue for TLD Import. */
+    public function getTldPricing(int $registrarId, array $tlds = []): array
+    {
+        $staff = $this->di['mod_service']('Staff');
+        $staff->checkPermissionsAndThrowException('servicedomain', 'manage_tlds');
+        $staff->checkPermissionsAndThrowException('servicedomain', 'manage_registrars');
+
+        return (new RegistrarPricing($this->di))->quotes($registrarId, $tlds);
     }
 
     public function getPreview(): ?array
@@ -88,8 +85,7 @@ final class Service implements InjectionAwareInterface
 
         $db = $this->connection();
         $registrar = $db->fetchAssociative('SELECT * FROM tld_registrar WHERE id = ?', [$registrarId]);
-        $providerClass = $registrar ? self::PROVIDERS[strtolower($registrar['registrar'])] ?? null : null;
-        if ($providerClass === null) {
+        if (!$registrar) {
             throw new InformationException('Choose a registrar account with pricing support.');
         }
         if ($expectedTestMode !== null && (bool) $registrar['test_mode'] !== $expectedTestMode) {
@@ -101,20 +97,23 @@ final class Service implements InjectionAwareInterface
             $configuredTlds = array_filter($configuredTlds, static fn (array $row): bool => ($selectedTlds[$row['id']] ?? null) === $row['tld']);
         }
         $base = $this->getBaseCurrency();
-        $tlds = array_values(array_unique(array_map(static fn (array $row): string => strtolower(trim($row['tld'], '.')), $configuredTlds)));
-        $catalogue = $configuredTlds ? (new $providerClass())->getPrices(
-            json_decode($registrar['config'] ?? '', true) ?: [],
-            (bool) $registrar['test_mode'],
-            $tlds
-        ) : [];
+        $pricing = new RegistrarPricing($this->di);
+        $tlds = [];
+        foreach ($configuredTlds as $row) {
+            $tlds[$row['id']] = $pricing->normalize($row['tld']);
+        }
+        // An empty sync selection must never request a full registrar catalogue.
+        $catalogue = $tlds ? $pricing->quotes($registrarId, array_values($tlds), (bool) $registrar['test_mode']) : [];
         $savedTerms = $catalogue ? (new Redemption($db))->readForRegistrar($registrarId, (bool) $registrar['test_mode']) : [];
 
         $rows = [];
         $rates = [];
+        $skipped = [];
         foreach ($configuredTlds as $row) {
-            $tld = strtolower(trim($row['tld'], '.'));
+            $tld = $tlds[$row['id']];
             $quote = $catalogue[$tld] ?? null;
-            if (!$quote) {
+            if (!$quote || $quote['price_years'] !== 1) {
+                $skipped[$tld] = $quote ? 'Multi-year price' : 'No quote';
                 continue;
             }
             $code = $quote['currency'];
@@ -164,6 +163,7 @@ final class Service implements InjectionAwareInterface
             'markup' => $markup,
             'ending' => $ending,
             'rates' => $rates,
+            'skipped' => $skipped,
             'rows' => $rows,
         ];
     }
@@ -178,6 +178,12 @@ final class Service implements InjectionAwareInterface
             (bool) $schedule['test_mode'],
             $schedule['tlds'] ?? null
         );
+        if ($plan['skipped']) {
+            $this->di['logger']->warning('Scheduled pricing skipped {count} TLDs without one-year quotes for account {id}.', [
+                'count' => count($plan['skipped']),
+                'id' => $plan['registrar_id'],
+            ]);
+        }
         $rows = array_filter($plan['rows'], static fn (array $row): bool => $row['changed']);
         if ($rows) {
             $this->writePrices($plan, $rows);

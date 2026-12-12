@@ -14,6 +14,7 @@ interface PriceProvider
      * @return array<string, array{
      *     currency: string,
      *     prices: array<string, float>,
+     *     registration?: array{has_epp_code: ?bool, period_create: ?string},
      *     redemption?: array{currency: string, restore_cost: ?float, renewal_grace_days: ?int, redemption_days: ?int},
      * }>
      */

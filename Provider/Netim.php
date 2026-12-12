@@ -44,7 +44,7 @@ final class Netim implements PriceProvider
                 foreach ($tlds as $tld) {
                     if (isset($catalogue[$tld])) {
                         $details = $soap->domainTldInfo($session, strtoupper($tld));
-                        $catalogue[$tld]['redemption'] = self::redemptionTerms($details);
+                        $catalogue[$tld] += self::tldTerms($details);
                     }
                 }
             } finally {
@@ -55,6 +55,20 @@ final class Netim implements PriceProvider
         }
 
         return $catalogue;
+    }
+
+    public static function tldTerms(object $details): array
+    {
+        $epp = $details->HasEppCode ?? null;
+        $period = $details->PeriodCreate ?? null;
+
+        return [
+            'redemption' => self::redemptionTerms($details),
+            'registration' => [
+                'has_epp_code' => in_array($epp, [0, 1, '0', '1', false, true], true) ? (bool) $epp : null,
+                'period_create' => is_string($period) ? $period : null,
+            ],
+        ];
     }
 
     public static function redemptionTerms(object $details): array
