@@ -1,0 +1,169 @@
+{% extends "layout_default.html.twig" %}
+
+{% block meta_title %}Domain Pricing Sync{% endblock %}
+{% set active_menu = 'extensions' %}
+
+{% block content %}
+    <div class="card mb-3">
+        <div class="card-header">
+            <h1 class="card-title">Domain Pricing Sync</h1>
+            <div class="card-actions d-flex gap-2">
+                <a class="btn btn-outline-secondary" href="{{ 'domainpricing/redemption'|url }}">Redemption terms</a>
+                {% if can_schedule %}
+                    <a class="btn btn-outline-secondary" href="{{ 'domainpricing/schedule'|url }}">Automated sync</a>
+                {% endif %}
+            </div>
+        </div>
+        {% if registrars %}
+            <form action="{{ 'domainpricing/preview'|api_url }}" {{ fb_api_form({reload: true}) }}>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-md-5">
+                            <label class="form-label" for="pricing-registrar">Registrar account</label>
+                            <select class="form-select" id="pricing-registrar" name="registrar_id" required>
+                                {% for registrar in registrars %}
+                                    <option value="{{ registrar.id }}" {{ preview.registrar_id|default(0) == registrar.id ? 'selected' : '' }}>
+                                        {{ registrar.name }} ({{ registrar.registrar }}, {{ registrar.test_mode ? 'test' : 'live' }})
+                                    </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label" for="pricing-type">Pricing method</label>
+                            <select class="form-select" id="pricing-type" name="type">
+                                <option value="margin" {{ (preview.type ?? 'margin') == 'margin' ? 'selected' : '' }}>Gross margin (% of sale price)</option>
+                                <option value="percent" {{ (preview.type ?? 'margin') == 'percent' ? 'selected' : '' }}>Markup (% of cost)</option>
+                                <option value="fixed" {{ (preview.type ?? 'margin') == 'fixed' ? 'selected' : '' }}>Fixed markup in billing currency</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label" for="pricing-markup">Margin or markup</label>
+                            <input class="form-control" id="pricing-markup" type="number" name="markup" min="0" step="any" value="{{ preview.markup ?? 0 }}" required>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label" for="pricing-ending">Round up to</label>
+                            <select class="form-select" id="pricing-ending" name="ending">
+                                {% for value, label in {'cent': '0.01 increment', '00': 'x.00', '50': 'x.50', '95': 'x.95', '99': 'x.99'} %}
+                                    <option value="{{ value }}" {{ (preview.ending ?? 'cent') == value ? 'selected' : '' }}>{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="card-footer text-end">
+                    <button type="submit" class="btn btn-primary">Preview prices</button>
+                </div>
+            </form>
+        {% else %}
+            <div class="card-body">Configure a registrar account with pricing support.</div>
+        {% endif %}
+    </div>
+
+    {% if preview %}
+        <div class="card mb-3">
+            <div class="card-header">
+                <h2 class="card-title">{{ preview.registrar_name }} ({{ preview.test_mode ? 'test' : 'live' }}) price preview</h2>
+            </div>
+            {% if preview.rows %}
+                <form action="{{ 'domainpricing/apply'|api_url }}" {{ fb_api_form({reload: true}) }}>
+                    <input type="hidden" name="preview_id" value="{{ preview.id }}">
+                    <div class="card-body">
+                        <div>Select the TLDs to sync manually. Selling prices are in {{ preview.base }}.</div>
+                        {% for code, rate in preview.rates|default([]) %}
+                            {% if code != preview.base %}
+                                <div class="text-secondary">FOSSBilling exchange rate · 1 {{ code }} = {{ rate|number_format(6, '.', '') }} {{ preview.base }}</div>
+                            {% endif %}
+                        {% endfor %}
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table card-table align-middle">
+                            <thead>
+                                <tr>
+                                    <th scope="col">
+                                        <label class="d-flex align-items-center gap-2">
+                                            <input class="form-check-input m-0" type="checkbox" id="pricing-select-all">
+                                            Select all
+                                        </label>
+                                    </th>
+                                    <th scope="col">TLD</th>
+                                    <th scope="col">Registration</th>
+                                    <th scope="col">Renewal</th>
+                                    <th scope="col">Transfer</th>
+                                    <th scope="col">Redemption</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for id, row in preview.rows %}
+                                    <tr>
+                                        <td>
+                                            <input class="form-check-input" type="checkbox" name="selected[]" value="{{ id }}" aria-label="Update {{ row.tld }}">
+                                        </td>
+                                        <th scope="row">{{ row.tld }}</th>
+                                        {% for field in ['price_registration', 'price_renew', 'price_transfer'] %}
+                                            {% set price = row.operations[field]|default(null) %}
+                                            <td>
+                                                {% if price %}
+                                                    <strong>{{ price.current is null ? '—' : price.current|format_currency(preview.base) }} → {{ price.proposed|format_currency(preview.base) }}</strong>
+                                                    <div class="text-secondary">
+                                                        Cost {{ price.cost|format_currency(row.currency) }}
+                                                        {% if row.currency != preview.base and price.base_cost is defined %}
+                                                            ≈ {{ price.base_cost|format_currency(preview.base) }}
+                                                        {% endif %}
+                                                    </div>
+                                                {% else %}
+                                                    <span class="text-secondary">—</span>
+                                                {% endif %}
+                                            </td>
+                                        {% endfor %}
+                                        <td>
+                                            {% set terms = row.redemption|default(null) %}
+                                            {% if terms %}
+                                                {% if terms.renewal_grace_days is not null %}
+                                                    <div>Renewal grace {{ terms.renewal_grace_days }} days</div>
+                                                {% endif %}
+                                                {% if terms.redemption_days is same as(0) %}
+                                                    <div>Restoration unavailable</div>
+                                                {% else %}
+                                                    <div>Restore window {{ terms.redemption_days is null ? 'unknown' : terms.redemption_days ~ ' days' }}</div>
+                                                    <div>Restore price {{ terms.restore_price is null ? 'unknown' : terms.restore_price|format_currency(terms.sale_currency) }}</div>
+                                                {% endif %}
+                                            {% else %}
+                                                <span class="text-secondary">—</span>
+                                            {% endif %}
+                                        </td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="card-footer text-end">
+                        <button type="submit" class="btn btn-primary">Apply selected prices</button>
+                    </div>
+                </form>
+                <script>
+                    (() => {
+                        const selectAll = document.getElementById('pricing-select-all');
+                        const selections = Array.from(selectAll.form.querySelectorAll('input[name="selected[]"]'));
+
+                        function updateSelectAll() {
+                            const selected = selections.filter(checkbox => checkbox.checked).length;
+                            selectAll.checked = selected === selections.length;
+                            selectAll.indeterminate = selected > 0 && selected < selections.length;
+                        }
+
+                        selectAll.addEventListener('change', () => {
+                            selections.forEach(checkbox => {
+                                checkbox.checked = selectAll.checked;
+                            });
+                            updateSelectAll();
+                        });
+                        selections.forEach(checkbox => checkbox.addEventListener('change', updateSelectAll));
+                        updateSelectAll();
+                    })();
+                </script>
+            {% else %}
+                <div class="card-body">The registrar returned no usable prices for the active TLDs assigned to this account.</div>
+            {% endif %}
+        </div>
+    {% endif %}
+{% endblock %}

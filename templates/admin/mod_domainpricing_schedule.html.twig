@@ -1,0 +1,92 @@
+{% extends "layout_default.html.twig" %}
+
+{% block meta_title %}Automated sync{% endblock %}
+{% set active_menu = 'extensions' %}
+
+{% block content %}
+    <div class="card mb-3">
+        <div class="card-header">
+            <h1 class="card-title">Automated sync</h1>
+            <div class="card-actions"><a class="btn btn-outline-secondary" href="{{ 'domainpricing'|url }}">Manual price sync</a></div>
+        </div>
+        <div class="card-body">
+            {% if schedule.registrars|default([]) %}
+                <p>Enabled. First cron run at or after {{ schedule.start }} {{ timezone }} each day.</p>
+            {% elseif schedule.tlds|default([]) %}
+                <p>Your previous schedule still runs for its selected TLDs. Saving here switches it to all active TLDs for the selected registrar accounts.</p>
+            {% else %}
+                <p>Automated sync is off.</p>
+            {% endif %}
+            {% if schedule %}
+                <form action="{{ 'domainpricing/disable_schedule'|api_url }}" {{ fb_api_form({reload: true}) }}>
+                    <button class="btn btn-outline-secondary" type="submit">Disable automated sync</button>
+                </form>
+            {% endif %}
+        </div>
+        {% if registrars %}
+            <form action="{{ 'domainpricing/save_schedule'|api_url }}" {{ fb_api_form({reload: true}) }}>
+                <div class="card-body border-top">
+                    <fieldset class="mb-3">
+                        <legend class="form-label">Registrar accounts</legend>
+                        <p class="text-secondary">The schedule applies the same pricing rule to all active TLDs assigned to each selected account.</p>
+                        {% for registrar in registrars %}
+                            <label class="form-check">
+                                <input class="form-check-input" type="checkbox" name="selected[]" value="{{ registrar.id }}"
+                                    {{ schedule.registrars[registrar.id] is defined or schedule.registrar_id|default(0) == registrar.id ? 'checked' : '' }}>
+                                <span class="form-check-label">{{ registrar.name }} ({{ registrar.registrar }}, {{ registrar.test_mode ? 'test' : 'live' }})</span>
+                            </label>
+                        {% endfor %}
+                    </fieldset>
+                    <div class="row g-3">
+                        <div class="col-md-3">
+                            <label class="form-label" for="pricing-start">Start time ({{ timezone }})</label>
+                            <input class="form-control" type="time" name="start" id="pricing-start" value="{{ schedule.start|default('04:00') }}" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="schedule-type">Pricing method</label>
+                            <select class="form-select" name="type" id="schedule-type">
+                                <option value="margin" {{ schedule.type|default('margin') == 'margin' ? 'selected' : '' }}>Gross margin (% of sale price)</option>
+                                <option value="percent" {{ schedule.type|default('margin') == 'percent' ? 'selected' : '' }}>Markup (% of cost)</option>
+                                <option value="fixed" {{ schedule.type|default('margin') == 'fixed' ? 'selected' : '' }}>Fixed markup in billing currency</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label" for="schedule-markup">Margin or markup</label>
+                            <input class="form-control" type="number" name="markup" id="schedule-markup" min="0" step="any" value="{{ schedule.markup ?? '0' }}" required>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label" for="schedule-ending">Round up to</label>
+                            <select class="form-select" name="ending" id="schedule-ending">
+                                {% for value, label in {'cent': '0.01 increment', '00': 'x.00', '50': 'x.50', '95': 'x.95', '99': 'x.99'} %}
+                                    <option value="{{ value }}" {{ schedule.ending|default('cent') == value ? 'selected' : '' }}>{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="card-footer text-end">
+                    <button class="btn btn-primary" type="submit">{{ schedule ? 'Save settings' : 'Enable automated sync' }}</button>
+                </div>
+            </form>
+        {% endif %}
+    </div>
+    {% if last_run %}
+        <div class="card">
+            <div class="card-header"><h2 class="card-title">Last run</h2></div>
+            <div class="card-body">
+                <p>{{ last_run.date }} at {{ last_run.time }}</p>
+                {% if last_run.accounts is defined %}
+                    <ul class="mb-0">
+                        {% for result in last_run.accounts %}
+                            <li>{{ result.registrar }} — {{ result.message }}</li>
+                        {% else %}
+                            <li>Waiting for account results.</li>
+                        {% endfor %}
+                    </ul>
+                {% else %}
+                    <p>{{ last_run.registrar }} — {{ last_run.message }}</p>
+                {% endif %}
+            </div>
+        </div>
+    {% endif %}
+{% endblock %}

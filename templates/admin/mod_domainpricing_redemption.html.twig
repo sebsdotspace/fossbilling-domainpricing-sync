@@ -1,0 +1,51 @@
+{% extends "layout_default.html.twig" %}
+
+{% block meta_title %}Redemption terms{% endblock %}
+{% set active_menu = 'extensions' %}
+
+{% block content %}
+    <div class="card">
+        <div class="card-header">
+            <h1 class="card-title">Redemption terms</h1>
+            <div class="card-actions"><a class="btn btn-outline-secondary" href="{{ 'domainpricing'|url }}">Price sync</a></div>
+        </div>
+        {% if rows %}
+            <div class="card-body">Standard renewal grace is measured from expiry. The restoration window is measured from deletion.</div>
+            <div class="table-responsive">
+                <table class="table card-table align-middle">
+                    <thead>
+                        <tr>
+                            <th scope="col">TLD</th>
+                            <th scope="col">Registrar</th>
+                            <th scope="col">Renewal grace</th>
+                            <th scope="col">Restoration window</th>
+                            <th scope="col">Registrar restore cost</th>
+                            <th scope="col">Restore sale price</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in rows %}
+                            {% set terms = row.terms %}
+                            <tr>
+                                <th scope="row">{{ row.tld }}</th>
+                                <td>{{ row.registrar }} ({{ row.test_mode ? 'test' : 'live' }})</td>
+                                <td>{{ terms.renewal_grace_days is null ? 'Unknown' : terms.renewal_grace_days ~ ' days' }}</td>
+                                <td>
+                                    {% if terms.redemption_days is same as(0) %}
+                                        Unavailable
+                                    {% else %}
+                                        {{ terms.redemption_days is null ? 'Unknown' : terms.redemption_days ~ ' days' }}
+                                    {% endif %}
+                                </td>
+                                <td>{{ terms.restore_cost is null ? '—' : terms.restore_cost|format_currency(terms.currency) }}</td>
+                                <td>{{ terms.restore_price is null ? '—' : terms.restore_price|format_currency(terms.sale_currency) }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="card-body">Apply a price sync to save redemption terms for assigned TLDs.</div>
+        {% endif %}
+    </div>
+{% endblock %}

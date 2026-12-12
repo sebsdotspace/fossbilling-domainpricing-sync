@@ -1,0 +1,9 @@
+{
+  "id": "domainpricing",
+  "type": "mod",
+  "name": "Domain Pricing Sync",
+  "description": "Preview and update selling prices for existing TLDs from supported registrars.",
+  "version": "0.1.0",
+  "author": "Seb's Space",
+  "author_url": "https://sebs.space/"
+}
