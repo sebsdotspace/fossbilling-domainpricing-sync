@@ -11,16 +11,18 @@ use Pimple\Container;
 
 final class RegistrarPricing
 {
+    public const SUPPORTS_FIELD_DIAGNOSTICS = true;
+
     public function __construct(private readonly Container $di)
     {
     }
 
-    public function accounts(): array
+    public function accounts(bool $includeFields = false): array
     {
         $accounts = [];
         $repository = $this->di['em']->getRepository(TldRegistrar::class);
         foreach ($repository->findBy([], ['name' => 'ASC', 'id' => 'ASC']) as $account) {
-            if ($this->adapter($account) === null) {
+            if ($this->adapter($account, $includeFields) === null) {
                 continue;
             }
             $accounts[] = [
@@ -34,7 +36,7 @@ final class RegistrarPricing
         return $accounts;
     }
 
-    private function adapter(TldRegistrar $account): ?object
+    private function adapter(TldRegistrar $account, bool $includeFields): ?object
     {
         try {
             $adapter = $this->di['mod_service']('Servicedomain')->registrarGetRegistrarAdapter($account);
@@ -46,7 +48,17 @@ final class RegistrarPricing
                 return null;
             }
 
-            $parameter = $method->getParameters()[0];
+            $parameters = $method->getParameters();
+            if ($includeFields) {
+                $fields = $parameters[1] ?? null;
+                $fieldType = $fields?->getType();
+                if (!$fields || $fields->isPassedByReference() || ($fieldType !== null
+                    && (!$fieldType instanceof \ReflectionNamedType || !in_array($fieldType->getName(), ['bool', 'mixed'], true)))) {
+                    return null;
+                }
+            }
+
+            $parameter = $parameters[0];
             $type = $parameter->getType();
             if ($parameter->isPassedByReference() || ($type !== null
                 && (!$type instanceof \ReflectionNamedType || !in_array($type->getName(), ['array', 'iterable', 'mixed'], true)))) {
@@ -61,11 +73,13 @@ final class RegistrarPricing
         }
     }
 
-    public function quotes(int $id, array $tlds, ?bool $expectedTestMode = null): array
+    public function quotes(int $id, array $tlds, ?bool $expectedTestMode = null, bool $includeFields = false): array
     {
         $account = $this->di['em']->find(TldRegistrar::class, $id);
-        if (!$account instanceof TldRegistrar || ($adapter = $this->adapter($account)) === null) {
-            throw new InformationException('The registrar account is unavailable or its adapter does not support TLD pricing.');
+        if (!$account instanceof TldRegistrar || ($adapter = $this->adapter($account, $includeFields)) === null) {
+            throw new InformationException($includeFields
+                ? 'The registrar account is unavailable or its adapter does not support TLD import.'
+                : 'The registrar account is unavailable or its adapter does not support TLD pricing.');
         }
         if ($expectedTestMode !== null && (bool) $account->isTestMode() !== $expectedTestMode) {
             throw new InformationException('The registrar environment changed. Review the account settings.');
@@ -79,7 +93,10 @@ final class RegistrarPricing
             $requested[$this->normalize($suffix)] = true;
         }
         try {
-            $catalogue = $adapter->getTldPricing(array_keys($requested));
+            $suffixes = array_keys($requested);
+            $catalogue = $includeFields
+                ? $adapter->getTldPricing($suffixes, true)
+                : $adapter->getTldPricing($suffixes);
         } catch (\Throwable) {
             throw new InformationException('Unable to retrieve TLD pricing. Check the registrar account and API availability.');
         }
@@ -99,7 +116,7 @@ final class RegistrarPricing
             if (isset($quotes[$key])) {
                 throw new InformationException('Duplicate TLD in registrar catalogue.');
             }
-            $quotes[$key] = self::quote($quote);
+            $quotes[$key] = self::quote($quote, $includeFields);
         }
 
         return $quotes;
@@ -131,7 +148,7 @@ final class RegistrarPricing
         return (float) $cost;
     }
 
-    private static function quote(array $quote): array
+    private static function quote(array $quote, bool $includeFields): array
     {
         $years = $quote['price_years'] ?? null;
         if (!is_int($years) || $years < 1 || !is_array($quote['prices'] ?? null)) {
@@ -159,13 +176,13 @@ final class RegistrarPricing
                 ? null : self::cost($terms['restore_cost'] ?? null);
         }
         if (isset($quote['registration'])) {
-            $result['registration'] = self::registration($quote['registration']);
+            $result['registration'] = self::registration($quote['registration'], $includeFields);
         }
 
         return $result;
     }
 
-    private static function registration(mixed $settings): array
+    private static function registration(mixed $settings, bool $includeFields): array
     {
         if (!is_array($settings)) {
             throw new InformationException('Invalid registrar registration terms.');
@@ -192,8 +209,25 @@ final class RegistrarPricing
             }
             $result['years'] = $years;
         }
+        if (!$includeFields) {
+            return $result;
+        }
         if (isset($settings['additional_fields'])) {
             $result['additional_fields'] = TldFieldDefinitions::normalize($settings['additional_fields']);
+        }
+
+        if (isset($settings['additional_fields_blocked'])) {
+            if (!is_bool($settings['additional_fields_blocked'])) {
+                throw new InformationException('Invalid registrar field status.');
+            }
+            $result['additional_fields_blocked'] = $settings['additional_fields_blocked'];
+        }
+        if (isset($settings['missing_translations'])) {
+            $missing = $settings['missing_translations'];
+            if (!is_array($missing) || !array_is_list($missing) || array_filter($missing, 'is_string') !== $missing) {
+                throw new InformationException('Invalid registrar translation warnings.');
+            }
+            $result['missing_translations'] = $missing;
         }
 
         return $result;

@@ -4,7 +4,7 @@ Copy the module files from this repository into your FOSSBilling `modules/` dire
 
 Select a configured registrar, choose gross margin, cost-based markup or fixed markup, and choose an upward rounding option. Gross margin is the profit as a percentage of the sale price. For example, a £9 cost at 25% gross margin gives a £12 sale price before rounding. The preview shows the exchange rate and converted cost used in the calculation. Select the TLDs to update and apply the selection. The preview expires after 30 minutes. Generate a fresh preview after editing prices, changing an exchange rate or changing the registrar configuration.
 
-The module updates registration, renewal and transfer prices for active TLDs assigned to the selected registrar. It uses FOSSBilling's exchange rates and stores prices in the default billing currency. Fixed markup and rounding are applied in that currency. Both account pickers show configured registrar adapters with a public `getTldPricing(array $tlds = [])` method. Discovery loads the adapters without fetching prices. Existing schedules keep their account IDs. If an adapter loses pricing support, that account reports a failure and other accounts continue.
+The module updates registration, renewal and transfer prices for active TLDs assigned to the selected registrar. It uses FOSSBilling's exchange rates and stores prices in the default billing currency. Fixed markup and rounding are applied in that currency. Manual and scheduled sync support any configured registrar adapter with a public `getTldPricing(array $tlds = [])` method. Discovery loads the adapters without fetching prices. Existing schedules keep their account IDs. If an adapter loses pricing support, that account reports a failure and other accounts continue.
 
 ## Scope of price changes
 
@@ -16,9 +16,10 @@ Sync requests only the active TLDs assigned to each account. Missing quotes and 
 
 ## Registrar plugin requirements
 
-To support Domain Pricing Sync and TLD Import, add `public function getTldPricing(array $tlds = []): array` to the registrar adapter. Use the account’s configured credentials and live or test environment.
+Pricing alone requires only `public function getTldPricing(array $tlds = []): array`. To support TLD Import as well, declare `public function getTldPricing(array $tlds = [], bool $includeFields = false): array` to the registrar adapter. Use the account’s configured credentials and live or test environment.
 
 - `getTldPricing()` returns the full catalogue.
+- Pricing sync passes only the suffix list and leaves `$includeFields` at its default of `false`. Skip field downloads, storage and conversion in this case. TLD Import requests fields with `true` for both discovery and review. The service ignores unsolicited field definitions and field diagnostics during pricing sync.
 - `getTldPricing(['.com', '.co.uk'])` returns only the requested extensions, including any available registration and redemption details.
 
 Key the result by lowercase, dot-prefixed suffix. Use Punycode for internationalised names. Each entry must include the three-letter currency code, the number of years covered by the quote and the registrar’s costs before markup or currency conversion.
@@ -41,7 +42,7 @@ Use `0.00` for a free operation and `null` for an unavailable cost. If the regis
 
 When available, include these optional sections in each quote.
 
-- `registration` — `years` (the exact list of permitted registration periods), `require_transfer_code` (true for required, false otherwise. Missing and null values default to false) and `additional_fields` (FOSSBilling registrant field definitions).
+- `registration` — `years` (the exact list of permitted registration periods), `require_transfer_code` (true for required, false otherwise. Missing and null values default to false) and `additional_fields` (FOSSBilling registrant field definitions). Optional registration metadata includes `additional_fields_blocked` (boolean preventing import when definitions are unsafe or unavailable) and `missing_translations` (list of field names requiring review).
 - `redemption` — `currency`, `renewal_grace_days`, `grace_cost`, `redemption_days` and `restore_cost`.
 
 ## Automated sync

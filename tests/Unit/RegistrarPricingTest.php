@@ -20,6 +20,7 @@ require_once dirname(__DIR__, 2) . '/Service.php';
 final class ExamplePricingAdapter
 {
     public array $requests = [];
+    public array $fieldRequests = [];
     public array $quotes = [
         '.co.uk' => [
             'currency' => 'EUR',
@@ -30,9 +31,10 @@ final class ExamplePricingAdapter
         ],
     ];
 
-    public function getTldPricing(array $tlds = []): array
+    public function getTldPricing(array $tlds = [], bool $includeFields = false): array
     {
         $this->requests[] = $tlds;
+        $this->fieldRequests[] = $includeFields;
 
         return $this->quotes;
     }
@@ -102,6 +104,26 @@ test('account discovery isolates broken and unsupported adapters and never reque
         ->and(fn () => $service->getTldPricing(2))->toThrow(InformationException::class);
 });
 
+test('pricing-only accounts accept one argument and are excluded from imports', function (): void {
+    $adapter = new class {
+        public array $requests = [];
+
+        public function getTldPricing(array $tlds = []): array
+        {
+            $this->requests[] = func_get_args();
+
+            return ['.com' => ['currency' => 'EUR', 'price_years' => 1, 'prices' => ['price_registration' => 10]]];
+        }
+    };
+    $service = new Service();
+    $service->setDi(pricingFixture([1 => $adapter, 2 => new ExamplePricingAdapter()]));
+    expect(array_column($service->getRegistrars(), 'id'))->toBe([1, 2])
+        ->and(array_column($service->getRegistrars(true), 'id'))->toBe([2])
+        ->and($service->getTldPricing(1, ['.com'])['.com']['prices']['price_registration'])->toBe(10.0)
+        ->and(fn () => $service->getTldPricing(1, [], true))->toThrow(InformationException::class, 'does not support TLD import')
+        ->and($adapter->requests)->toBe([[['.com']]]);
+});
+
 test('full and targeted requests default unset transfer codes to false and preserve free transfers', function (): void {
     $adapter = new ExamplePricingAdapter();
     $service = new Service();
@@ -112,6 +134,24 @@ test('full and targeted requests default unset transfer codes to false and prese
         ->and($service->getTldPricing(5, ['CO.UK', '.co.uk']))->toBe($catalogue)
         ->and($service->getTldPricing(5, ['.other']))->toBe([])
         ->and($adapter->requests)->toBe([[], ['.co.uk'], ['.other']]);
+});
+
+test('only imports request and validate field metadata', function (): void {
+    $adapter = new ExamplePricingAdapter();
+    $service = new Service();
+    $service->setDi(pricingFixture([5 => $adapter]));
+    $settings = &$adapter->quotes['.co.uk']['registration'];
+    $settings['additional_fields'] = [['key' => 'company', 'type' => 'text', 'label' => 'Company']];
+    $settings['missing_translations'] = ['company'];
+    $import = $service->getTldPricing(5, [], true);
+    expect($import['.co.uk']['registration']['additional_fields'][0]['key'])->toBe('company')
+        ->and($import['.co.uk']['registration']['missing_translations'])->toBe(['company']);
+
+    $settings['additional_fields'] = 'invalid';
+    $settings['additional_fields_blocked'] = true;
+    expect($service->getTldPricing(5)['.co.uk']['registration'])->toBe(['require_transfer_code' => false, 'years' => [1, 3]])
+        ->and(fn () => $service->getTldPricing(5, [], true))->toThrow(InformationException::class);
+    expect($adapter->fieldRequests)->toBe([true, false, true]);
 });
 
 test('invalid or ambiguous costs cannot become selling prices', function (): void {
@@ -128,7 +168,7 @@ test('invalid or ambiguous costs cannot become selling prices', function (): voi
 
 test('adapter failures are sanitised and environment changes stop scheduled requests', function (): void {
     $adapter = new class {
-        public function getTldPricing(array $tlds = []): array
+        public function getTldPricing(array $tlds = [], bool $includeFields = false): array
         {
             throw new RuntimeException('Private registrar error');
         }
@@ -167,5 +207,6 @@ test('manual previews and scheduled pricing use assigned TLDs without a catalogu
     $schedule = ['registrar_id' => 5, 'test_mode' => true, 'type' => 'margin', 'markup' => 20, 'ending' => 'cent'];
     expect($service->runScheduledSync($schedule + ['tlds' => []]))->toBe(0)
         ->and($service->runScheduledSync($schedule + ['tlds' => [2 => '.multi']]))->toBe(0)
+        ->and($adapter->fieldRequests)->toBe([false, false])
         ->and($adapter->requests)->toBe([['.co.uk', '.multi', '.missing'], ['.multi']]);
 });

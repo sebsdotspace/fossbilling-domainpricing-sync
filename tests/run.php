@@ -12,17 +12,12 @@ define('DEBUG', false);
 
 require $fossbilling . '/vendor/autoload.php';
 require dirname(__DIR__) . '/Pricing.php';
-require dirname(__DIR__) . '/Provider/PriceProvider.php';
-require dirname(__DIR__) . '/Provider/Netim.php';
-require dirname(__DIR__) . '/Provider/LogicBoxes.php';
 require dirname(__DIR__) . '/RegistrarPricing.php';
 require dirname(__DIR__) . '/Service.php';
 require dirname(__DIR__) . '/Schedule.php';
 require dirname(__DIR__) . '/Redemption.php';
 
 use Box\Mod\Domainpricing\Pricing;
-use Box\Mod\Domainpricing\Provider\LogicBoxes;
-use Box\Mod\Domainpricing\Provider\Netim;
 use Box\Mod\Domainpricing\Schedule;
 use Box\Mod\Domainpricing\Service;
 use Doctrine\DBAL\Connection;
@@ -30,8 +25,6 @@ use Box\Mod\Domainpricing\Compat\InformationException;
 use Box\Mod\Servicedomain\Entity\Tld;
 use Box\Mod\Servicedomain\Entity\TldRegistrar;
 use Pimple\Container;
-use Symfony\Component\HttpClient\MockHttpClient;
-use Symfony\Component\HttpClient\Response\MockResponse;
 
 function expect(bool $result, string $description): void
 {
@@ -61,41 +54,6 @@ expect(Schedule::isDue(new DateTimeImmutable('2026-12-09 23:45', $timezone), '23
 expect(Pricing::calculate(8.25, 'fixed', 0.57, '50') === 9.5, 'Apply fixed markup before rounding.');
 expect(Pricing::calculate(8.951, 'fixed', 0, '95') === 9.95, 'Rounding never falls below the price.');
 expect(Pricing::calculate(8, 'fixed', 0, '00') === 8.0, 'Keep a price already at the chosen ending.');
-
-$catalogue = Netim::normalise([(object) [
-    'tld' => '.CO.UK',
-    'StandardFee4Registration' => 10,
-    'Fee4Registration' => 3,
-    'StandardFee4Renewal' => 0,
-    'Fee4Renewal' => 8.5,
-    'Fee4Transfer' => -1,
-]]);
-expect($catalogue === ['co.uk' => [
-    'currency' => 'EUR',
-    'prices' => ['price_registration' => 10.0, 'price_renew' => 8.5],
-]], 'Use standard EUR fees, normalise multi-label TLDs and skip unsupported operations.');
-
-$ukTerms = Netim::redemptionTerms((object) [
-    'FeeCurrency' => 'EUR', 'Fee4Restore' => 0,
-    'DelaiRenewAfterExpiration' => 90, 'DelaiRestoreAfterDelete' => 0,
-]);
-expect($ukTerms === ['currency' => 'EUR', 'restore_cost' => null, 'renewal_grace_days' => 90, 'redemption_days' => 0], 'Keep standard .co.uk renewal grace separate from unavailable restoration.');
-$comTerms = Netim::redemptionTerms((object) [
-    'FeeCurrency' => 'EUR', 'Fee4Restore' => 55.50,
-    'DelaiRenewAfterExpiration' => 30, 'DelaiRestoreAfterDelete' => 30,
-]);
-expect($comTerms['restore_cost'] === 55.50 && $comTerms['redemption_days'] === 30, 'Read restore costs and days from Netim TLD details.');
-
-$mockHttp = new MockHttpClient([
-    new MockResponse('{"parentsellingcurrencysymbol":"CHF","sellingcurrencysymbol":"USD"}'),
-    new MockResponse('{"domcno":{"addnewdomain":{"1":"10.42"},"renewdomain":{"2":"20"},"addtransferdomain":{"1":"0"},"restoredomain":{"1":"60"}},"thirdleveldotuk":{"renewdomain":{"1":"8.15"}}}'),
-]);
-$logicBoxes = new LogicBoxes($mockHttp);
-$catalogue = $logicBoxes->getPrices(['userid' => '12', 'api-key' => 'test-key'], true);
-expect($catalogue['com']['currency'] === 'CHF' && $catalogue['com']['prices'] === ['price_registration' => 10.42], 'Use the cost currency and skip zero or multi-year fees.');
-expect($catalogue['com']['redemption']['restore_cost'] === 60.0 && $catalogue['com']['redemption']['redemption_days'] === null, 'Save LogicBoxes restore costs with unknown timing.');
-expect($catalogue['co.uk'] === ['currency' => 'CHF', 'prices' => ['price_renew' => 8.15]], 'Map grouped suffixes to the documented product key.');
-expect($mockHttp->getRequestsCount() === 2, 'Fetch account currency and reseller costs.');
 
 $connection = new class extends Connection {
     public array $registrar = ['registrar' => 'Netim', 'test_mode' => 1, 'config' => '{}'];
@@ -188,7 +146,7 @@ $writer = new class {
         }
 
         return new class {
-            public function getTldPricing(array $tlds = []): array
+            public function getTldPricing(array $tlds = [], bool $includeFields = false): array
             {
                 throw new RuntimeException('Private registrar failure');
             }
@@ -265,7 +223,15 @@ $session->data['domainpricing_adapter_preview'] = $preview;
 $service->apply('test-preview', ['7']);
 expect(count($writer->changes) === 1, 'Accept an unchanged selection without writing the price again.');
 
-$savedUkTerms = $ukTerms + ['tld' => '.co.uk', 'sale_currency' => 'GBP', 'restore_price' => null];
+$savedUkTerms = [
+    'currency' => 'EUR',
+    'restore_cost' => null,
+    'renewal_grace_days' => 90,
+    'redemption_days' => 0,
+    'tld' => '.co.uk',
+    'sale_currency' => 'GBP',
+    'restore_price' => null,
+];
 $preview['test_mode'] = true;
 $preview['rows'][7]['operations'] = [];
 $preview['rows'][7]['redemption'] = $savedUkTerms;

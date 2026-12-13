@@ -47,19 +47,19 @@ final class Service implements InjectionAwareInterface
         (new Schedule($di, $di['mod_service']('Domainpricing')))->run();
     }
 
-    public function getRegistrars(): array
+    public function getRegistrars(bool $includeFields = false): array
     {
-        return (new RegistrarPricing($this->di))->accounts();
+        return (new RegistrarPricing($this->di))->accounts($includeFields);
     }
 
     /** An empty list explicitly requests the full catalogue for TLD Import. */
-    public function getTldPricing(int $registrarId, array $tlds = []): array
+    public function getTldPricing(int $registrarId, array $tlds = [], bool $includeFields = false): array
     {
         $staff = $this->di['mod_service']('Staff');
         $staff->checkPermissionsAndThrowException('servicedomain', 'manage_tlds');
         $staff->checkPermissionsAndThrowException('servicedomain', 'manage_registrars');
 
-        return (new RegistrarPricing($this->di))->quotes($registrarId, $tlds);
+        return (new RegistrarPricing($this->di))->quotes($registrarId, $tlds, includeFields: $includeFields);
     }
 
     public function getPreview(): ?array
