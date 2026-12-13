@@ -1,0 +1,40 @@
+name: FOSSBilling CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    name: PHP ${{ matrix.php }}
+    runs-on: debian-13
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.3', '8.4', '8.5']
+    container:
+      image: git.sebs.space/sebs-space/fossbilling-ci:php${{ matrix.php }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare module
+        id: prepare
+        run: fb-ci prepare Domainpricing
+
+      - name: PHP syntax
+        run: fb-ci syntax
+
+      - name: PHPStan
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: fb-ci phpstan
+
+      - name: PHP-CS-Fixer
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: fb-ci style
+
+      - name: Pest unit tests
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: fb-ci unit
