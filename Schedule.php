@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Box\Mod\Domainpricing;
 
-use DateTimeImmutable;
 use Box\Mod\Domainpricing\Compat\InformationException;
 use Pimple\Container;
 
@@ -75,7 +74,7 @@ final class Schedule
         }
     }
 
-    public static function isDue(DateTimeImmutable $localTime, string $start, ?string $lastDate): bool
+    public static function isDue(\DateTimeImmutable $localTime, string $start, ?string $lastDate): bool
     {
         $clock = $localTime->format('H:i');
 
@@ -95,7 +94,7 @@ final class Schedule
                 return;
             }
 
-            $now = new DateTimeImmutable();
+            $now = new \DateTimeImmutable();
             $last = $this->getLastRun();
             if (!self::isDue($now, $schedule['start'], $last['date'] ?? null)) {
                 return;
@@ -120,6 +119,7 @@ final class Schedule
     private function syncAccount(array $account): array
     {
         $name = $account['registrar_name'];
+
         try {
             $count = $this->service->runScheduledSync($account);
             $message = "Updated $count TLD price sets.";

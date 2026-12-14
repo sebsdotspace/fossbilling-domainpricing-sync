@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Box\Mod\Domainpricing;
 
-use Doctrine\DBAL\Connection;
 use Box\Mod\Domainpricing\Compat\InformationException;
+use Doctrine\DBAL\Connection;
 
 require_once __DIR__ . '/CoreCompatibility.php';
 

@@ -34,6 +34,7 @@ final class Pricing
             'margin' => $baseCost / (1 - $markup / 100),
             'percent' => $baseCost * (1 + $markup / 100),
             'fixed' => $baseCost + $markup,
+            default => throw new InformationException('Invalid pricing type.'),
         };
 
         if (!is_finite($sellingPrice) || $sellingPrice < 0 || $sellingPrice > 99999999) {

@@ -17,13 +17,13 @@ require dirname(__DIR__) . '/Service.php';
 require dirname(__DIR__) . '/Schedule.php';
 require dirname(__DIR__) . '/Redemption.php';
 
+use Box\Mod\Domainpricing\Compat\InformationException;
 use Box\Mod\Domainpricing\Pricing;
 use Box\Mod\Domainpricing\Schedule;
 use Box\Mod\Domainpricing\Service;
-use Doctrine\DBAL\Connection;
-use Box\Mod\Domainpricing\Compat\InformationException;
 use Box\Mod\Servicedomain\Entity\Tld;
 use Box\Mod\Servicedomain\Entity\TldRegistrar;
+use Doctrine\DBAL\Connection;
 use Pimple\Container;
 
 function expect(bool $result, string $description): void
@@ -38,8 +38,10 @@ expect(Pricing::calculate(9.96, 'fixed', 0, '95') === 10.95, 'Roll into the next
 expect(Pricing::calculate(8.25, 'percent', 20, 'cent') === 9.9, 'Apply percentage markup before rounding.');
 expect(Pricing::calculate(9, 'margin', 25, 'cent') === 12.0, 'Gross margin is a percentage of the sale price.');
 expect(Pricing::calculate(9, 'margin', 25, '95') === 12.95, 'Apply rounding after calculating gross margin.');
+
 try {
     Pricing::calculate(9, 'margin', 100, 'cent');
+
     throw new RuntimeException('A 100% gross margin was accepted.');
 } catch (InformationException) {
     // A positive cost has no finite sale price at 100% gross margin.
@@ -61,7 +63,9 @@ $connection = new class extends Connection {
     public bool $scheduled = false;
     public array $metadata = [];
 
-    public function __construct() {}
+    public function __construct()
+    {
+    }
 
     public function transactional(Closure $func): mixed
     {
@@ -197,8 +201,10 @@ $session->data['domainpricing_adapter_preview'] = [
 ];
 
 $connection->tld['price_registration'] = '10.00';
+
 try {
     $service->apply('test-preview', ['7']);
+
     throw new RuntimeException('A stale preview was accepted.');
 } catch (InformationException) {
     expect($writer->changes === [], 'Reject a price changed since the preview.');
@@ -206,8 +212,10 @@ try {
 $preview = $service->getPreview();
 $connection->tld['price_registration'] = '9.00';
 $currency->rate = 0.90;
+
 try {
     $service->apply('test-preview', ['7']);
+
     throw new RuntimeException('A preview using a stale exchange rate was accepted.');
 } catch (InformationException $error) {
     expect(str_contains($error->getMessage(), 'EUR exchange rate changed') && $writer->changes === [], 'Reject stale exchange rates before writing any prices.');
@@ -300,7 +308,7 @@ $system = new class {
         $this->value = $value;
     }
 };
-$scheduleDi['logger'] = new \Psr\Log\NullLogger();
+$scheduleDi['logger'] = new Psr\Log\NullLogger();
 $scheduleDi['mod_service'] = $scheduleDi->protect(static fn (string $module): object => match ($module) {
     'Extension' => $extension,
     'System' => $system,
@@ -312,8 +320,10 @@ $schedule->save('04:00', ['2', '3'], 'margin', 15, '95');
 $saved = $schedule->getConfig();
 expect(array_keys($saved['registrars']) === [2, 3] && !isset($saved['tlds']), 'Schedule multiple accounts without fixed TLD selections.');
 expect($saved['registrars'][2]['test_mode'] && !$saved['registrars'][3]['test_mode'], 'Retain each account environment.');
+
 try {
     $schedule->save('04:00', ['4'], 'margin', 15, '95');
+
     throw new RuntimeException('An unsupported registrar was scheduled.');
 } catch (InformationException) {
     expect($schedule->getConfig() === $saved, 'Preserve the existing schedule if a replacement is invalid.');

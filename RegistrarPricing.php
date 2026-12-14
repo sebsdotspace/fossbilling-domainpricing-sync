@@ -77,9 +77,7 @@ final class RegistrarPricing
     {
         $account = $this->di['em']->find(TldRegistrar::class, $id);
         if (!$account instanceof TldRegistrar || ($adapter = $this->adapter($account, $includeFields)) === null) {
-            throw new InformationException($includeFields
-                ? 'The registrar account is unavailable or its adapter does not support TLD import.'
-                : 'The registrar account is unavailable or its adapter does not support TLD pricing.');
+            throw new InformationException($includeFields ? 'The registrar account is unavailable or its adapter does not support TLD import.' : 'The registrar account is unavailable or its adapter does not support TLD pricing.');
         }
         if ($expectedTestMode !== null && (bool) $account->isTestMode() !== $expectedTestMode) {
             throw new InformationException('The registrar environment changed. Review the account settings.');
@@ -92,6 +90,7 @@ final class RegistrarPricing
             }
             $requested[$this->normalize($suffix)] = true;
         }
+
         try {
             $suffixes = array_keys($requested);
             $catalogue = $includeFields

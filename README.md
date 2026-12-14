@@ -1,5 +1,9 @@
 # Domain Pricing Sync for FOSSBilling
 
+**Compatibility:** This module requires PHP 8.3 or later and a FOSSBilling build with the reorganised `FOSSBilling\Core` namespaces. FOSSBilling 0.8.9 and earlier are unsupported, even if the installer allows activation.
+
+**Before release**, update both provisional fields in `manifest.json` to match the first confirmed compatible release. Legacy installers use `minimum_fossbilling_version` (currently `0.8.10`) and newer installers also check `requires.fossbilling` (currently `>0.8.9`). Check that it includes the core changes this module depends on, including `TldFieldDefinitions`.
+
 Copy the module files from this repository into your FOSSBilling `modules/` directory and activate **Domain Pricing Sync** in Extensions. Open its page under **Extensions → Domain Pricing Sync**. Staff need permission to manage TLDs and registrars.
 
 Select a configured registrar, choose gross margin, cost-based markup or fixed markup, and choose an upward rounding option. Gross margin is the profit as a percentage of the sale price. For example, a £9 cost at 25% gross margin gives a £12 sale price before rounding. The preview shows the exchange rate and converted cost used in the calculation. Select the TLDs to update and apply the selection. The preview expires after 30 minutes. Generate a fresh preview after editing prices, changing an exchange rate or changing the registrar configuration.

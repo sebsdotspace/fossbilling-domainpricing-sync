@@ -1,9 +1,18 @@
 {
+  "manifest_version": 1,
   "id": "domainpricing",
-  "type": "mod",
+  "type": "module",
   "name": "Domain Pricing Sync",
   "description": "Preview and update selling prices for existing TLDs from supported registrars.",
   "version": "0.1.0",
-  "author": "Seb's Space",
-  "author_url": "https://sebs.space/"
+  "author": {
+    "name": "Seb's Space",
+    "url": "https://sebs.space/"
+  },
+  "minimum_fossbilling_version": "0.8.10",
+  "requires": {
+    "fossbilling": ">0.8.9",
+    "php": ">=8.3",
+    "modules": {}
+  }
 }

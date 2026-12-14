@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Box\Mod\Domainpricing\Controller;
 
-use Box\Mod\Domainpricing\Schedule;
-use Box\Mod\Domainpricing\Compat\InjectionAwareInterface;
 use Box\Mod\Domainpricing\Compat\App;
+use Box\Mod\Domainpricing\Compat\InjectionAwareInterface;
+use Box\Mod\Domainpricing\Schedule;
 use Pimple\Container;
 
 require_once dirname(__DIR__) . '/CoreCompatibility.php';

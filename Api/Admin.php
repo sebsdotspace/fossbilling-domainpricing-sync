@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Box\Mod\Domainpricing\Api;
 
-use Box\Mod\Domainpricing\Schedule;
 use Box\Mod\Domainpricing\Compat\AbstractApi;
 use Box\Mod\Domainpricing\Compat\InformationException;
+use Box\Mod\Domainpricing\Schedule;
 
 require_once dirname(__DIR__) . '/CoreCompatibility.php';
 

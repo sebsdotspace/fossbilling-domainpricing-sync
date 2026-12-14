@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace Box\Mod\Domainpricing;
 
 use Box\Mod\Cron\Event\AfterAdminCronRunEvent;
+use Box\Mod\Domainpricing\Compat\InformationException;
+use Box\Mod\Domainpricing\Compat\InjectionAwareInterface;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
-use Box\Mod\Domainpricing\Compat\InjectionAwareInterface;
-use Box\Mod\Domainpricing\Compat\InformationException;
 use Pimple\Container;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 
@@ -114,6 +114,7 @@ final class Service implements InjectionAwareInterface
             $quote = $catalogue[$tld] ?? null;
             if (!$quote || $quote['price_years'] !== 1) {
                 $skipped[$tld] = $quote ? 'Multi-year price' : 'No quote';
+
                 continue;
             }
             $code = $quote['currency'];
@@ -282,7 +283,7 @@ final class Service implements InjectionAwareInterface
     {
         try {
             $rate = $this->di['mod_service']('Currency')->toBaseCurrency($code, 1);
-        } catch (\Box\Mod\Domainpricing\Compat\BaseException) {
+        } catch (Compat\BaseException) {
             throw new InformationException('Configure an exchange rate for the registrar currency :currency.', [':currency' => $code]);
         }
         if (!is_finite($rate) || $rate <= 0) {
