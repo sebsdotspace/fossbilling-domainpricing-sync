@@ -9,9 +9,8 @@
     "name": "Seb's Space",
     "url": "https://sebs.space/"
   },
-  "minimum_fossbilling_version": "0.8.10",
   "requires": {
-    "fossbilling": ">0.8.9",
+    "fossbilling": ">=0.8.10",
     "php": ">=8.3",
     "modules": {}
   }

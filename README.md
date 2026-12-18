@@ -1,8 +1,8 @@
 # Domain Pricing Sync for FOSSBilling
 
-**Compatibility:** This module requires PHP 8.3 or later and a FOSSBilling build with the reorganised `FOSSBilling\Core` namespaces. FOSSBilling 0.8.9 and earlier are unsupported, even if the installer allows activation.
+**Compatibility:** Requires PHP 8.3+. Use FOSSBilling 0.8.10+ or a current manual installation from the [FOSSBilling GitHub repository](https://github.com/FOSSBilling/FOSSBilling). GitHub development builds report version `0.0.1` and must include the reorganised `FOSSBilling\Core` namespaces.
 
-**Before release**, update both provisional fields in `manifest.json` to match the first confirmed compatible release. Legacy installers use `minimum_fossbilling_version` (currently `0.8.10`) and newer installers also check `requires.fossbilling` (currently `>0.8.9`). Check that it includes the core changes this module depends on, including `TldFieldDefinitions`.
+FOSSBilling releases through 0.8.9 are unsupported, even if a legacy installer allows activation.
 
 Copy the module files from this repository into your FOSSBilling `modules/` directory and activate **Domain Pricing Sync** in Extensions. Open its page under **Extensions → Domain Pricing Sync**. Staff need permission to manage TLDs and registrars.
 
@@ -20,10 +20,9 @@ Sync requests only the active TLDs assigned to each account. Missing quotes and 
 
 ## Registrar plugin requirements
 
-Pricing alone requires only `public function getTldPricing(array $tlds = []): array`. To support TLD Import as well, declare `public function getTldPricing(array $tlds = [], bool $includeFields = false): array` to the registrar adapter. Use the account’s configured credentials and live or test environment.
+Standalone pricing sync requires only `public function getTldPricing(array $tlds = []): array`. Some registrar adapter options are used only by the optional TLD Import module. Use the account’s configured credentials and live or test environment.
 
 - `getTldPricing()` returns the full catalogue.
-- Pricing sync passes only the suffix list and leaves `$includeFields` at its default of `false`. Skip field downloads, storage and conversion in this case. TLD Import requests fields with `true` for both discovery and review. The service ignores unsolicited field definitions and field diagnostics during pricing sync.
 - `getTldPricing(['.com', '.co.uk'])` returns only the requested extensions, including any available registration and redemption details.
 
 Key the result by lowercase, dot-prefixed suffix. Use Punycode for internationalised names. Each entry must include the three-letter currency code, the number of years covered by the quote and the registrar’s costs before markup or currency conversion.
@@ -46,7 +45,7 @@ Use `0.00` for a free operation and `null` for an unavailable cost. If the regis
 
 When available, include these optional sections in each quote.
 
-- `registration` — `years` (the exact list of permitted registration periods), `require_transfer_code` (true for required, false otherwise. Missing and null values default to false) and `additional_fields` (FOSSBilling registrant field definitions). Optional registration metadata includes `additional_fields_blocked` (boolean preventing import when definitions are unsafe or unavailable) and `missing_translations` (list of field names requiring review).
+- `registration` — `years` (the exact list of permitted registration periods) and `require_transfer_code` (a boolean that defaults to false when missing or null).
 - `redemption` — `currency`, `renewal_grace_days`, `grace_cost`, `redemption_days` and `restore_cost`.
 
 ## Automated sync
